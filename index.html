@@ -22,6 +22,7 @@ body{font:16px/1.45 system-ui,sans-serif;background:var(--panel-bg);color:var(--
 .app-version{display:inline-block;margin-left:10px;padding:2px 10px;border-radius:999px;background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-border);font-size:14px;font-weight:700;vertical-align:middle;letter-spacing:.02em}
 .tab-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 12px;align-items:end;margin-bottom:16px}
 .tab-meta .field{flex:1 1 240px;min-width:0}
+.tab-meta .field-compact{flex:0 0 132px;min-width:104px}
 .tab-meta #storage-status{flex:1 1 100%;margin-top:2px}
 .field{display:flex;flex-direction:column;gap:6px}
 .field span{font-size:14px;font-weight:700;color:var(--text-h)}
@@ -165,11 +166,12 @@ body{font:16px/1.45 system-ui,sans-serif;background:var(--panel-bg);color:var(--
 <div class="tabs-bar" id="tabs-bar"></div>
 <div class="tab-meta">
 <label class="field"><span>分頁名稱</span><input id="tab-name"></label>
+<label class="field field-compact"><span>最快顯示</span><input id="fastest-count" type="number" min="1" max="20" step="1" inputmode="numeric" title="每個分頁各自設定:最快到站要顯示幾多條路線(1-20)"></label>
 <button type="button" class="secondary-button" id="rename-btn">重新命名</button>
 <p class="muted" id="storage-status">資料保存在瀏覽器本機。</p>
 </div>
 <div id="fastest-panel" style="display:none">
-<div class="fastest-panel-header"><h3>最快到站 3 條路線</h3><p>根據這個分頁每個站的首班 ETA 排序</p></div>
+<div class="fastest-panel-header"><h3 id="fastest-title">最快到站 3 條路線</h3><p>根據這個分頁每個站的首班 ETA 排序</p></div>
 <div class="fastest-grid" id="fastest-grid"></div>
 </div>
 <div class="favourite-grid" id="favourite-grid"></div>
@@ -221,8 +223,20 @@ body{font:16px/1.45 system-ui,sans-serif;background:var(--panel-bg);color:var(--
 
 <script>
 (function(){
-var APP_VERSION='v1.1.4'
+var APP_VERSION='v1.1.5'
 var M={tabs:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
+
+// 每個分頁各自設定「最快到站顯示幾多條路線」
+var FASTEST_DEFAULT=3
+var FASTEST_MIN=1
+var FASTEST_MAX=20
+function normFastestCount(v){
+  var n=parseInt(v,10)
+  if(!isFinite(n))return FASTEST_DEFAULT
+  if(n<FASTEST_MIN)return FASTEST_MIN
+  if(n>FASTEST_MAX)return FASTEST_MAX
+  return n
+}
 
 function el(t,c){
   var e=document.createElement(t)
@@ -232,7 +246,7 @@ function el(t,c){
 }
 
 function uid(){return 'id-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)}
-function defTab(i){return{id:uid(),name:'分頁 '+i,favourites:[],transfers:[]}}
+function defTab(i){return{id:uid(),name:'分頁 '+i,favourites:[],transfers:[],fastestCount:FASTEST_DEFAULT}}
 function fmt(eta){if(!eta)return'--';var m=Math.round((new Date(eta).getTime()-Date.now())/60000);return m<=0?'即將到站':m+' 分鐘'}
 function fk(f){return f.op+':'+f.rt+':'+f.dir+':'+f.stype+':'+f.sid}
 function dc(d){return d==='outbound'?'O':'I'}
@@ -254,7 +268,7 @@ function gs(u,cb){
 var Q=document.getElementById.bind(document)
 
 var mr=Q('result-list'),md=Q('dir-block'),mdr=Q('dir-list'),ms=Q('stop-block'),mst=Q('stop-list'),mab=Q('add-btn'),msf=Q('stop-filter')
-var mtb=Q('tabs-bar'),mtn=Q('tab-name'),mfg=Q('favourite-grid'),mfp=Q('fastest-panel'),mfgg=Q('fastest-grid'),mrb=Q('rename-btn')
+var mtb=Q('tabs-bar'),mtn=Q('tab-name'),mfg=Q('favourite-grid'),mfp=Q('fastest-panel'),mfgg=Q('fastest-grid'),mrb=Q('rename-btn'),mfc=Q('fastest-count'),mft=Q('fastest-title')
  var bs=Q('bulk-stop-search'),brs=Q('bulk-stop-results'),bab=Q('bulk-add-btn')
 
 // 抓 JSON：加逾時 + 自動重試
@@ -678,6 +692,24 @@ function renameTab(){
     _pendingName=''
 }
 
+// 每個分頁各自設定「最快到站顯示幾多條路線」
+function applyFastestCount(){
+    var t=at()
+    if(!t||!mfc)return
+    var n=normFastestCount(mfc.value)
+    if(String(mfc.value)!==String(n))mfc.value=n
+    if(t.fastestCount===n)return
+    t.fastestCount=n
+    saveAll()
+    try{renderFastest()}catch(e){console.error('renderFastest 出錯:',e)}
+}
+
+if(mfc){
+    mfc.addEventListener('change',applyFastestCount)
+    mfc.addEventListener('blur',applyFastestCount)
+    mfc.addEventListener('keydown',function(e){if(e.key==='Enter'){applyFastestCount();mfc.blur()}})
+}
+
 mrb.addEventListener('mousedown',function(e){
     renameTab()
     e.preventDefault()
@@ -705,6 +737,7 @@ function renderBoard(){
   try{renderTabs()}catch(e){console.error('renderTabs 出錯:',e)}
   var t=at();if(!t)return
   mtn.value=t.name
+  if(mfc)mfc.value=normFastestCount(t.fastestCount)
   try{renderFavourites()}catch(e){console.error('renderFavourites 出錯:',e)}
   try{renderTransfers()}catch(e){console.error('renderTransfers 出錯:',e)}
   try{renderFastest()}catch(e){console.error('renderFastest 出錯:',e)}
@@ -751,7 +784,9 @@ function fmtClock(eta){return eta?new Date(eta).toLocaleTimeString('zh-HK',{hour
 
 function renderFastest(){
   mfp.style.display='none';mfgg.innerHTML=''
-  var t=at();if(!t||t.favourites.length<3)return
+  var t=at();if(!t)return
+  var n=normFastestCount(t.fastestCount)
+  if(mft)mft.textContent='最快到站 '+n+' 條路線'
   var br={}
   t.favourites.forEach(function(f){
     var s=M.etaMap[f.id];if(!s||s.loading||s.error||!s.items||!s.items.length)return
@@ -759,9 +794,10 @@ function renderFastest(){
     if(!br[f.rt]||new Date(first.eta).getTime()<new Date(br[f.rt].eta).getTime())br[f.rt]={fid:f.id,rt:f.rt,snt:f.snt,on:f.on,eta:first.eta}
   })
   var sv=Object.values(br).sort(function(a,b){return new Date(a.eta).getTime()-new Date(b.eta).getTime()})
-  if(sv.length<3)return
+  // 得 1 條路線就冇「最快」可言(同下面收藏卡片重複),所以至少 2 條先顯示
+  if(sv.length<2)return
   mfp.style.display=''
-  sv.slice(0,3).forEach(function(item,i){
+  sv.slice(0,n).forEach(function(item,i){
     mfgg.appendChild(el('div',{cls:'fastest-card'},
       el('span',{cls:'fastest-rank'},'#'+(i+1)),
       el('strong',null,item.rt),
@@ -783,7 +819,7 @@ function refreshEtas(){
   t.favourites.forEach(function(f){
     var fn=f.op==='kmb'?gt:gs
     var url=f.op==='kmb'?'https://data.etabus.gov.hk/v1/transport/kmb/eta/'+encodeURIComponent(f.sid)+'/'+encodeURIComponent(f.rt)+'/'+encodeURIComponent(f.stype):'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/'+encodeURIComponent(f.sid)+'/'+encodeURIComponent(f.rt)
-    var timedOut=false,timeoutId=setTimeout(function(){timedOut=true;M.etaMap[f.id]={loading:false,items:[],error:'請求逾時',ts:null};renderFavourites();if(at().favourites.length>=3)renderFastest()},10000)
+    var timedOut=false,timeoutId=setTimeout(function(){timedOut=true;M.etaMap[f.id]={loading:false,items:[],error:'請求逾時',ts:null};renderFavourites();renderFastest()},10000)
     fn(url,function(err,r){
       if(timedOut||at().id!==tabId)return
       clearTimeout(timeoutId)
@@ -794,7 +830,7 @@ function refreshEtas(){
         M.etaMap[f.id]={loading:false,items:items,error:null,ts:new Date().toISOString()}
       }
       renderFavourites()
-      if(at().favourites.length>=3)renderFastest()
+      renderFastest()
     })
   })
   refreshTransferEtas()
@@ -1447,6 +1483,7 @@ function initTransferUI(){
      tb.favourites=tb.favourites.filter(function(f){return f&&typeof f==='object'})
      if(!Array.isArray(tb.transfers))tb.transfers=[]
      tb.transfers=tb.transfers.filter(function(tr){return tr&&typeof tr==='object'})
+     tb.fastestCount=normFastestCount(tb.fastestCount)
      out.push(tb)
    })
    return out
