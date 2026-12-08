@@ -19,6 +19,23 @@ body{font:16px/1.45 system-ui,sans-serif;background:var(--panel-bg);color:var(--
 .tab-button.active,.tab-button:hover{border-color:var(--accent);background:var(--accent-bg)}
 .tab-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tab-stations{color:#e53935;font-size:13px;font-weight:600;line-height:1.4}
+/* ===== 分區 (tab sections) ===== */
+.tab-sections{display:flex;flex-direction:column;gap:10px;flex:1 1 100%;min-width:0}
+.tab-section{border:1px solid var(--border);border-radius:18px;padding:10px 12px;background:var(--card-muted);transition:border-color .15s,background .15s,box-shadow .15s}
+.tab-section.drop-target{border-color:var(--accent);background:var(--accent-bg);box-shadow:inset 0 0 0 2px var(--accent-border)}
+.section-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.section-name{flex:1 1 110px;min-width:0;border:1px solid transparent;background:transparent;color:var(--text-h);font:inherit;font-size:14px;font-weight:700;padding:4px 8px;border-radius:10px}
+.section-name:focus{outline:none;border-color:var(--accent-border);background:var(--input-bg)}
+.section-count{font-size:12px;color:var(--text);white-space:nowrap}
+.tab-section .tab-list{align-items:center}
+.tab-section .tab-button{background:var(--panel-bg);display:inline-flex;align-items:center}
+.tab-grip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;padding:0 6px 0 0;opacity:.5;font-size:16px;line-height:1}
+.tab-grip:active{cursor:grabbing}
+.tab-add{border:1px dashed var(--border);background:transparent;color:var(--text);border-radius:999px;padding:8px 12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.tab-add:hover{border-color:var(--accent-border);color:var(--text-h)}
+.tab-ghost{position:fixed;pointer-events:none;z-index:9999;opacity:.92;transform-origin:center;box-shadow:var(--shadow);margin:0}
+.tab-dragging{opacity:.3}
+body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .app-version{display:inline-block;margin-left:10px;padding:2px 10px;border-radius:999px;background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-border);font-size:14px;font-weight:700;vertical-align:middle;letter-spacing:.02em}
 .tab-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 12px;align-items:end;margin-bottom:16px}
 .tab-meta .field{flex:1 1 240px;min-width:0}
@@ -223,8 +240,8 @@ body{font:16px/1.45 system-ui,sans-serif;background:var(--panel-bg);color:var(--
 
 <script>
 (function(){
-var APP_VERSION='v1.1.5'
-var M={tabs:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
+var APP_VERSION='v1.2.0'
+var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
 var FASTEST_DEFAULT=3
@@ -246,7 +263,7 @@ function el(t,c){
 }
 
 function uid(){return 'id-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)}
-function defTab(i){return{id:uid(),name:'分頁 '+i,favourites:[],transfers:[],fastestCount:FASTEST_DEFAULT}}
+function defTab(i,sectionId){return{id:uid(),name:'分頁 '+i,favourites:[],transfers:[],fastestCount:FASTEST_DEFAULT,sectionId:sectionId||''}}
 function fmt(eta){if(!eta)return'--';var m=Math.round((new Date(eta).getTime()-Date.now())/60000);return m<=0?'即將到站':m+' 分鐘'}
 function fk(f){return f.op+':'+f.rt+':'+f.dir+':'+f.stype+':'+f.sid}
 function dc(d){return d==='outbound'?'O':'I'}
@@ -633,11 +650,36 @@ function at(){var t=M.tabs.find(function(x){return x.id===M.activeTabId});if(!t&
 
 // ---- tabs ----
 function renderTabs(){
+  if(!M.sections||!M.sections.length)assignTabSections() // 保險:一定有個分區裝住啲分頁
   mtb.innerHTML=''
-  var l=el('div',{cls:'tab-list'})
-  M.tabs.forEach(function(t){
-    l.appendChild(el('button',{type:'button',cls:'tab-button'+(t.id===M.activeTabId?' active':''),ev:{click:function(){M.activeTabId=t.id;saveAll();renderBoard();refreshEtas()}}},t.name))
+  // 每個分區一個區塊;分頁喺區塊內,可以拖去另一個分區
+  var wrap=el('div',{cls:'tab-sections'})
+  M.sections.forEach(function(sec){
+    var block=document.createElement('div')
+    block.className='tab-section'
+    block.setAttribute('data-section-id',sec.id)
+    var tabs=M.tabs.filter(function(x){return x.sectionId===sec.id})
+    var head=el('div',{cls:'section-head'})
+    head.appendChild(el('input',{cls:'section-name',type:'text',value:sec.name,
+      ev:{
+        change:function(){renameSection(sec.id,this.value)},
+        keydown:function(e){if(e.key==='Enter')this.blur()}
+      }}))
+    head.appendChild(el('span',{cls:'section-count'},tabs.length+' 個分頁'))
+    if(M.sections.length>1){
+      head.appendChild(el('button',{type:'button',cls:'icon-button',ev:{click:function(){deleteSection(sec.id)}}},'刪除分區'))
+    }
+    block.appendChild(head)
+    var list=el('div',{cls:'tab-list'})
+    tabs.forEach(function(t){list.appendChild(tabChip(t))})
+    list.appendChild(el('button',{type:'button',cls:'tab-add',ev:{click:function(){
+      var t2=defTab(M.tabs.length+1,sec.id)
+      M.tabs.push(t2);M.activeTabId=t2.id;saveAll();renderBoard()
+    }}},'＋ 分頁'))
+    block.appendChild(list)
+    wrap.appendChild(block)
   })
+  mtb.appendChild(wrap)
   var a=el('div',{cls:'tab-actions'})
   // 目前分頁包含的車站（去重後顯示在分頁列右邊）
   var act=at()
@@ -649,7 +691,7 @@ function renderTabs(){
   }
   a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){
     // 新增分頁时，不修改当前分頁的名称
-    var t2 = defTab(M.tabs.length + 1);
+    var t2 = defTab(M.tabs.length + 1, currentSectionId());
     M.tabs.push(t2);
     M.activeTabId = t2.id;
     
@@ -658,7 +700,161 @@ function renderTabs(){
     renderBoard();
   }}},'新增分頁'))
   a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){if(M.tabs.length<2)return;M.tabs=M.tabs.filter(function(x){return x.id!==M.activeTabId});M.activeTabId=M.tabs[0]?M.tabs[0].id:'';saveAll();renderBoard()}}},'刪除分頁'))
-  mtb.appendChild(l);mtb.appendChild(a)
+  a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){newSection()}}},'＋ 新分區'))
+  mtb.appendChild(a)
+}
+
+// ---- 分區與分頁拖放 ----
+function currentSectionId(){
+  var t=at()
+  if(t&&t.sectionId)return t.sectionId
+  return M.sections[0]?M.sections[0].id:''
+}
+
+function tabChip(t){
+  var grip=el('span',{cls:'tab-grip',title:'按住拖去其他分區'},'⠿')
+  var chip=el('button',{type:'button',cls:'tab-button'+(t.id===M.activeTabId?' active':''),
+    ev:{click:function(){
+      // 拖完之後嘅一次 click 唔好當成切換分頁(只限被拖嘅嗰個)
+      if(_suppressClick&&_suppressTabId===t.id){_suppressClick=false;_suppressTabId='';return}
+      M.activeTabId=t.id;saveAll();renderBoard();refreshEtas()
+    }}},grip,el('span',null,t.name))
+  attachTabDrag(chip,grip,t)
+  return chip
+}
+
+var _drag=null
+var _suppressClick=false
+var _suppressTabId=''
+function suppressNextClick(tabId){
+  _suppressClick=true
+  _suppressTabId=tabId
+  setTimeout(function(){_suppressClick=false;_suppressTabId=''},500)
+}
+
+function attachTabDrag(chip,grip,t){
+  function onDown(e){
+    if(e.pointerType==='mouse'&&e.button!==0)return
+    var fromGrip=(e.target===grip||e.currentTarget===grip)
+    // 手指要由把手拖,否則會同頁面捲動打架;滑鼠就成個分頁都可以拖
+    if(e.pointerType!=='mouse'&&!fromGrip)return
+    if(fromGrip){try{e.preventDefault();e.stopPropagation()}catch(x){}}
+    cleanupDrag()
+    _drag={tabId:t.id,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,active:false,chip:chip,ghost:null,target:null}
+    document.addEventListener('pointermove',onDragMove)
+    document.addEventListener('pointerup',onDragUp)
+    document.addEventListener('pointercancel',onDragCancel)
+  }
+  grip.addEventListener('pointerdown',onDown)
+  chip.addEventListener('pointerdown',onDown)
+}
+
+function onDragMove(e){
+  var d=_drag
+  if(!d||e.pointerId!==d.pointerId)return
+  var dx=e.clientX-d.startX,dy=e.clientY-d.startY
+  if(!d.active){
+    if(Math.abs(dx)<8&&Math.abs(dy)<8)return
+    d.active=true
+    var r=d.chip.getBoundingClientRect()
+    var g=d.chip.cloneNode(true)
+    g.classList.add('tab-ghost')
+    g.style.left=r.left+'px';g.style.top=r.top+'px';g.style.width=r.width+'px'
+    document.body.appendChild(g)
+    d.ghost=g
+    d.chip.classList.add('tab-dragging')
+    document.body.classList.add('is-tab-dragging')
+  }
+  if(e.cancelable){try{e.preventDefault()}catch(x){}}
+  d.ghost.style.transform='translate('+dx+'px,'+dy+'px)'
+  var under=document.elementFromPoint(e.clientX,e.clientY)
+  var sec=(under&&under.closest)?under.closest('.tab-section'):null
+  if(sec!==d.target){
+    if(d.target){try{d.target.classList.remove('drop-target')}catch(x){}}
+    d.target=sec
+    if(sec)sec.classList.add('drop-target')
+  }
+}
+
+function onDragUp(e){
+  var d=_drag
+  if(!d||e.pointerId!==d.pointerId)return
+  var wasActive=d.active,target=d.target,tabId=d.tabId
+  cleanupDrag()
+  if(!wasActive)return
+  suppressNextClick(tabId)
+  if(target){
+    var secId=target.getAttribute('data-section-id')
+    if(secId)moveTabToSection(tabId,secId)
+  }
+}
+
+function onDragCancel(e){
+  if(!_drag)return
+  if(e&&e.pointerId!=null&&e.pointerId!==_drag.pointerId)return
+  cleanupDrag()
+}
+
+function cleanupDrag(){
+  var d=_drag
+  _drag=null
+  document.removeEventListener('pointermove',onDragMove)
+  document.removeEventListener('pointerup',onDragUp)
+  document.removeEventListener('pointercancel',onDragCancel)
+  if(!d)return
+  try{
+    if(d.ghost){
+      if(d.ghost.remove)d.ghost.remove()
+      else if(d.ghost.parentNode)d.ghost.parentNode.removeChild(d.ghost)
+    }
+  }catch(x){}
+  try{if(d.target)d.target.classList.remove('drop-target')}catch(x){}
+  try{d.chip.classList.remove('tab-dragging')}catch(x){}
+  try{document.body.classList.remove('is-tab-dragging')}catch(x){}
+}
+
+function moveTabToSection(tabId,sectionId){
+  var t=M.tabs.find(function(x){return x.id===tabId})
+  if(!t||!sectionId||t.sectionId===sectionId)return
+  t.sectionId=sectionId
+  saveAll()
+  renderBoard()
+}
+
+function newSection(){
+  var sec={id:uid(),name:'分區 '+(M.sections.length+1)}
+  M.sections.push(sec)
+  saveAll()
+  renderBoard()
+}
+
+function renameSection(id,name){
+  var sec=M.sections.find(function(s){return s.id===id})
+  if(!sec)return
+  var v=String(name||'').trim()
+  if(!v)v=sec.name
+  if(sec.name===v){renderTabs();return} // 名稱冇變:重畫一次還原輸入框
+  sec.name=v
+  saveAll()
+  renderBoard()
+}
+
+function deleteSection(id){
+  if(M.sections.length<2)return
+  var sec=M.sections.find(function(s){return s.id===id})
+  if(!sec)return
+  var inSec=M.tabs.filter(function(t){return t.sectionId===id})
+  if(inSec.length){
+    var ok=false
+    try{ok=window.confirm('「'+sec.name+'」仲有 '+inSec.length+' 個分頁,會全部搬去第一個分區。繼續?')}catch(e){ok=false}
+    if(!ok)return
+  }
+  var keep=M.sections.filter(function(s){return s.id!==id})
+  var first=keep[0]
+  inSec.forEach(function(t){t.sectionId=first?first.id:''})
+  M.sections=keep
+  saveAll()
+  renderBoard()
 }
 
 var _pendingName=''
@@ -728,7 +924,7 @@ function updateStorageStatus(){
     var n=0
     ;(M.tabs||[]).forEach(function(tb){if(!tb)return;n+=(tb.favourites?tb.favourites.length:0);n+=(tb.transfers?tb.transfers.length:0)})
     var warn=(M._lastSaveOk===false)?' · ⚠️ 未能儲存':''
-    elx.textContent='資料保存在瀏覽器本機 · 分頁 '+(M.tabs?M.tabs.length:0)+' · 項目 '+n+warn
+    elx.textContent='資料保存在瀏覽器本機 · 分區 '+(M.sections?M.sections.length:0)+' · 分頁 '+(M.tabs?M.tabs.length:0)+' · 項目 '+n+warn
   }catch(e){}
 }
 
@@ -1489,6 +1685,28 @@ function initTransferUI(){
    return out
  }
 
+ // 修復分區結構:舊資料冇 sections 就建立一個預設分區
+ function sanitizeSections(raw){
+   var out=[]
+   ;(Array.isArray(raw)?raw:[]).forEach(function(s){
+     if(!s||typeof s!=='object')return
+     var id=(typeof s.id==='string'&&s.id)?s.id:uid()
+     if(out.some(function(x){return x.id===id}))return
+     var name=(typeof s.name==='string')?s.name.trim():''
+     if(!name)name='分區 '+(out.length+1)
+     out.push({id:id,name:name})
+   })
+   return out
+ }
+
+ // 每個分頁都要屬於一個存在嘅分區;冇就派去第一個
+ function assignTabSections(){
+   if(!M.sections.length)M.sections=[{id:uid(),name:'我的分頁'}]
+   var ids={}
+   M.sections.forEach(function(s){ids[s.id]=1})
+   M.tabs.forEach(function(t){if(!t.sectionId||!ids[t.sectionId])t.sectionId=M.sections[0].id})
+ }
+
  function loadAll(){
    var p=null
    try{
@@ -1510,6 +1728,7 @@ function initTransferUI(){
      }catch(e3){}
    }
    if(p){
+     M.sections=sanitizeSections(p.sections)
      M.tabs=sanitizeTabs(p.tabs)
      M.activeTabId=p.activeTabId
      if(p.collapsed&&typeof p.collapsed==='object')M.collapsed=p.collapsed
@@ -1523,11 +1742,13 @@ function initTransferUI(){
      M.activeTabId=defaultTab.id
      _loaded=true
    }
+   M.sections=sanitizeSections(M.sections)
    M.tabs=sanitizeTabs(M.tabs)
+   assignTabSections()
    var activeTab=M.tabs.find(function(x){return x.id===M.activeTabId})
    if(!activeTab&&M.tabs.length>0)M.activeTabId=M.tabs[0].id
    M._ready=true
-   console.log('[香港巴士] 載入完成:分頁 '+M.tabs.length+' 個,已儲存項目 '+countSaved(M.tabs)+' 個(收藏+轉乘)')
+   console.log('[香港巴士] 載入完成:分區 '+M.sections.length+' 個,分頁 '+M.tabs.length+' 個,已儲存項目 '+countSaved(M.tabs)+' 個(收藏+轉乘)')
    renderBoard()
    refreshEtas()
  }
@@ -1535,7 +1756,7 @@ function initTransferUI(){
  function saveAll(){
    if(!M.tabs||!M.tabs.length)return false
    var s
-   try{s=JSON.stringify({tabs:M.tabs,activeTabId:M.activeTabId,collapsed:M.collapsed})}
+   try{s=JSON.stringify({tabs:M.tabs,sections:M.sections,activeTabId:M.activeTabId,collapsed:M.collapsed})}
    catch(e){console.error('儲存失敗:無法序列化資料',e);return false}
    // 防呆:原本儲存有資料但今次讀唔到(可能損壞),就唔好用空白資料覆蓋,免得一次清空所有收藏
    if(M._rawHadData&&!M._storedLoaded){
