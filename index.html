@@ -76,6 +76,10 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .eta-row div{display:flex;flex-direction:column;gap:2px}
 .eta-row strong{font-size:18px;color:#fff;font-weight:800}
 .eta-row span{font-size:14px}.eta-row small{font-size:13px;color:var(--text)}
+/* 到站時間:同「幾多分鐘」同一行(右邊),字體放大 */
+.eta-row .eta-time-main{flex-direction:row;align-items:baseline;gap:9px;flex:0 0 auto;white-space:nowrap}
+.eta-card .eta-row .eta-clock{font-size:22px;font-weight:800;color:#fff;letter-spacing:.01em;line-height:1.1}
+.eta-row>div:last-child{min-width:0;word-break:break-word}
 .eta-footer{margin-top:12px;font-size:13px;opacity:.85}
 .empty-card{padding:32px;border-radius:20px;border:1px dashed var(--border);background:var(--card-muted);text-align:center}
 .empty-card h3{font-size:16px;color:var(--text-h);margin-bottom:8px}
@@ -240,7 +244,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 <script>
 (function(){
-var APP_VERSION='v1.2.0'
+var APP_VERSION='v1.2.1'
 var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
@@ -967,16 +971,16 @@ function renderFavourites(){
     else if(!s.items.length)elist.appendChild(el('p',{cls:'muted'},'暫時沒有未來班次資料。'))
     else vi.forEach(function(item){
       elist.appendChild(el('div',{cls:'eta-row'},
-        el('div',null,el('strong',null,fmt(item.eta)),el('span',null,fmtClock(item.eta))),
+        el('div',{cls:'eta-time-main'},el('strong',null,fmt(item.eta)),el('span',{cls:'eta-clock'},fmtClock(item.eta))),
         el('div',null,el('span',null,item.dt),el('small',null,item.rt||'正常班次'))
       ))
     })
-    var footer=(f.dl||f.sm)+(s.ts?' · 更新於 '+new Date(s.ts).toLocaleTimeString('zh-HK'):'')
+    var footer=(f.dl||f.sm)+(s.ts?' · 更新於 '+new Date(s.ts).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit',hour12:false}):'')
     mfg.appendChild(el('div',{cls:'eta-card'},hdr,elist,el('p',{cls:'eta-footer'},footer)))
   })
 }
 
-function fmtClock(eta){return eta?new Date(eta).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}):'--'}
+function fmtClock(eta){return eta?new Date(eta).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit',hour12:false}):'--'}
 
 function renderFastest(){
   mfp.style.display='none';mfgg.innerHTML=''
@@ -1504,7 +1508,7 @@ function transferCard(tr){
     list.appendChild(el('div',{cls:'transfer-row'},legSide,timeSide))
   })
   var ts=stA.ts||stB.ts||null
-  var footer=(tr.legA.dl||tr.legA.sm)+' → 轉乘 → '+(tr.legB.dl||tr.legB.sm)+(ts?' · 更新於 '+new Date(ts).toLocaleTimeString('zh-HK'):'')
+  var footer=(tr.legA.dl||tr.legA.sm)+' → 轉乘 → '+(tr.legB.dl||tr.legB.sm)+(ts?' · 更新於 '+new Date(ts).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit',hour12:false}):'')
   return el('div',{cls:'transfer-card'},head,list,el('p',{cls:'transfer-footer'},footer))
 }
 
