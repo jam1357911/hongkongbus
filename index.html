@@ -72,12 +72,13 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .icon-button{background:rgba(255,255,255,.16);color:#fff;border:1px solid transparent;padding:8px 12px;border-radius:12px;cursor:pointer;font:inherit;font-size:13px;font-weight:600;white-space:nowrap}
 .icon-button:hover{border-color:rgba(255,255,255,.55)}
 .eta-list{display:grid;gap:8px}
-.eta-row{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.16)}
+.eta-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.16)}
 .eta-row div{display:flex;flex-direction:column;gap:2px}
 .eta-row strong{font-size:18px;color:#fff;font-weight:800}
 .eta-row span{font-size:14px}.eta-row small{font-size:13px;color:var(--text)}
-/* 到站時間:同「幾多分鐘」同一行(右邊),字體放大 */
-.eta-row .eta-time-main{flex-direction:row;align-items:baseline;gap:9px;flex:0 0 auto;white-space:nowrap}
+/* 到站時間:同「幾多分鐘」同一行、同一字級,整組垂直置中 */
+.eta-row .eta-time-main{flex-direction:row;align-items:center;gap:10px;flex:0 0 auto;white-space:nowrap}
+.eta-row .eta-time-main strong{font-size:22px;line-height:1.1}
 .eta-card .eta-row .eta-clock{font-size:22px;font-weight:800;color:#fff;letter-spacing:.01em;line-height:1.1}
 .eta-row>div:last-child{min-width:0;word-break:break-word}
 .eta-footer{margin-top:12px;font-size:13px;opacity:.85}
@@ -244,7 +245,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 <script>
 (function(){
-var APP_VERSION='v1.2.1'
+var APP_VERSION='v1.2.2'
 var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
