@@ -140,6 +140,13 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .picker-heading h3{font-size:16px;color:var(--text-h);margin-bottom:4px}
 .picker-heading p{font-size:13px;margin-bottom:10px}
 .transfer-pickers{display:grid;gap:12px}
+.transfer-draft{margin:8px 0 12px}
+.transfer-draft-title{font-size:12px;font-weight:700;color:var(--text-h);margin-bottom:6px}
+.transfer-draft-list{display:flex;flex-wrap:wrap;gap:6px}
+.transfer-draft-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--border);border-radius:999px;padding:4px 6px 4px 10px;background:var(--accent-bg);font-size:12px;color:var(--text-h)}
+.transfer-draft-chip>span{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}
+.draft-remove{border:0;background:transparent;color:var(--text);font-size:16px;line-height:1;cursor:pointer;padding:0 4px}
+.transfer-add-route-btn{width:100%;margin-top:10px}
 .match-toggle{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px;color:var(--text-h);cursor:pointer;flex-wrap:wrap}
 .same-stop-tag{display:inline-block;margin-left:6px;background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-border);border-radius:999px;padding:0 8px;font-size:11px;font-style:normal;font-weight:700}
 .transfer-status{margin:12px 0;font-size:14px;color:var(--text-h);font-weight:600}
@@ -152,6 +159,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .transfer-heading h3{font-size:17px;font-weight:700;color:#fff6f6;margin:8px 0 2px}
 .transfer-direction{font-size:13px;color:#dfe3ff;margin-bottom:10px}
 .transfer-badges{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.transfer-badge-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .transfer-route-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;font-size:13px;font-weight:700;color:#fff}
 .transfer-route-badge b{font-size:20px;line-height:1}
 .transfer-route-a{background:rgba(59,130,246,.5)}
@@ -198,7 +206,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 </div>
 <div class="favourite-grid" id="favourite-grid"></div>
 <div class="transfer-section" id="transfer-section" style="display:none">
-<div class="transfer-section-header"><h3>轉乘組合</h3><p>合併兩程各 3 班到站時間，並顯示第二程每班與上一班(第一程)相差多少分鐘。</p></div>
+<div class="transfer-section-header"><h3>轉乘組合</h3><p>每程可以加入多條路線，合併兩程各路線最近 3 班到站時間，並顯示第二程每班與上一班(第一程)相差多少分鐘。</p></div>
 <div class="transfer-grid" id="transfer-grid"></div>
 </div>
 </div>
@@ -245,7 +253,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 <script>
 (function(){
-var APP_VERSION='v1.2.2'
+var APP_VERSION='v1.2.3'
 var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
@@ -691,7 +699,9 @@ function renderTabs(){
   if(act){
     var seen={},st=[]
     act.favourites.forEach(function(f){var n=f.snt;if(n&&!seen[n]){seen[n]=1;st.push(n)}})
-    ;(act.transfers||[]).forEach(function(tr){(tr.legA?[tr.legA,tr.legB]:[]).forEach(function(l){var n=l&&l.snt;if(n&&!seen[n]){seen[n]=1;st.push(n)}})})
+    ;(act.transfers||[]).forEach(function(tr){
+      tfGetLegs(tr,'a').concat(tfGetLegs(tr,'b')).forEach(function(l){var n=l&&l.snt;if(n&&!seen[n]){seen[n]=1;st.push(n)}})
+    })
     if(st.length)a.appendChild(el('span',{cls:'tab-stations'},'車站：'+st.join('、')))
   }
   a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){
@@ -1238,6 +1248,32 @@ mab.addEventListener('click',function(){
 // ================= 轉乘組合 transfer combo (vanilla) =================
 // 喺呢個檔案內嘅函數會被合併入 index.html 嘅主 IIFE(位於 persistence 之前)。
 
+// 一個轉乘組合嘅每一程都可以有多條路線:
+// 舊資料 legA / legB 係單一 object,新資料係 leg record 陣列;兩者都用 tfGetLegs 讀取。
+function tfGetLegs(tr,w){
+  var v=tr?(w==='a'?tr.legA:tr.legB):null
+  if(Array.isArray(v))return v.filter(function(x){return x&&typeof x==='object'})
+  return v&&typeof v==='object'?[v]:[]
+}
+
+function tfUnique(list){
+  var seen={},out=[]
+  ;(list||[]).forEach(function(x){if(x&&!seen[x]){seen[x]=1;out.push(x)}})
+  return out
+}
+
+function tfLegsLabel(legs){
+  return (legs||[]).map(function(l){return (l.on?l.on+' ':'')+l.rt+'（'+l.snt+'）'}).join('、')
+}
+
+function tfLegSummary(legs){
+  return (legs||[]).map(function(l){return l.rt+'（'+(l.dl||l.sm||'')+'）'}).join('、')
+}
+
+function tfComboKey(legsA,legsB){
+  return (legsA||[]).map(tfLegKey).sort().join('|')+'>'+(legsB||[]).map(tfLegKey).sort().join('|')
+}
+
 // 揀路線(九巴+城巴合併搜尋)
 function tfSearchRoutes(q, done){
   var all=[],seen={},c1=0,c2=0
@@ -1330,8 +1366,9 @@ function makeLegPicker(opts){
     P.resultsEl=el('div',{cls:'result-list'})
     P.noteEl=el('p',{cls:'muted picker-note',style:'display:none'})
     P.dirBlock=el('div',{cls:'section-block',style:'display:none'},el('h3',null,'方向'),P.dirsEl=el('div',{cls:'choice-list'}))
+    P.filterInput=el('input',{type:'text',placeholder:'過濾站點',ev:{input:function(){P.filter=this.value;renderStops()}}})
     P.stopBlock=el('div',{cls:'section-block',style:'display:none'},
-      el('div',{cls:'section-title'},el('h3',null,'站點'),el('input',{type:'text',placeholder:'過濾站點',ev:{input:function(){P.filter=this.value;renderStops()}}})),
+      el('div',{cls:'section-title'},el('h3',null,'站點'),P.filterInput),
       P.matchWrap=el('label',{cls:'match-toggle',style:'display:none'},
         el('input',{type:'checkbox',checked:P.matchOnly,ev:{change:function(){P.matchOnly=this.checked;autoMatch();renderStops()}}}),
         P.matchLabel=el('span',null,'只顯示與第一程相同站名')),
@@ -1446,11 +1483,26 @@ function makeLegPicker(opts){
     report()
   }
 
+  // 清走目前揀選,保留搜尋結果,方便連續加入多條路線
+  function resetSelection(){
+    P.route=null;P.dir=null;P.dirs=[];P.stops=[];P.stopId='';P.filter='';P.err=''
+    if(P.noteEl){P.noteEl.style.display='none';P.noteEl.textContent=''}
+    if(P.errEl){P.errEl.style.display='none';P.errEl.textContent=''}
+    if(P.filterInput)P.filterInput.value=''
+    if(P.dirsEl)P.dirsEl.innerHTML=''
+    if(P.stopsEl)P.stopsEl.innerHTML=''
+    if(P.dirBlock)P.dirBlock.style.display='none'
+    if(P.stopBlock)P.stopBlock.style.display='none'
+    renderRoutes()
+    report()
+  }
+
   build()
   // expose
   P.afterRoute=afterRoute
   P.sel=sel
   P.setMatchStopName=setMatchStopName
+  P.resetSelection=resetSelection
   P.report=report
   // 初始搜尋(空 query 顯示全部前 80 條)
   doSearch()
@@ -1470,46 +1522,77 @@ function mergedRows(itemsA,itemsB){
     if(d!==0)return d
     return x.leg==='A'?-1:1
   })
-  var prevATime=null
+  var prevA=null
   return combined.map(function(row,index){
     var time=new Date(row.eta.eta).getTime()
-    var gap=row.leg==='B'&&prevATime!==null?Math.max(0,Math.round((time-prevATime)/60000)):null
-    if(row.leg==='A')prevATime=time
-    return{key:row.leg+'-'+row.seq+'-'+index,leg:row.leg,eta:row.eta,gapMinutes:gap}
+    var gap=row.leg==='B'&&prevA?Math.max(0,Math.round((time-prevA.time)/60000)):null
+    var prevRoute=row.leg==='B'&&prevA?prevA.rt:null
+    if(row.leg==='A')prevA={time:time,rt:row.eta.route||''}
+    return{key:row.leg+'-'+row.seq+'-'+index,leg:row.leg,eta:row.eta,gapMinutes:gap,prevRoute:prevRoute}
   })
 }
 
+// 將一程內各路線嘅 ETA 合併成「最近 3 班」
+function tfAggregateLeg(tr,w){
+  var legs=tfGetLegs(tr,w)
+  var entry=M.trEta[tr.id]&&M.trEta[tr.id][w]
+  var states=entry&&Array.isArray(entry.legs)?entry.legs:[]
+  var items=[],errors=[],loading=false,ts=null
+  legs.forEach(function(leg,i){
+    var st=states[i]
+    if(!st){loading=true;return}
+    if(st.loading)loading=true
+    if(st.error)errors.push({label:(leg.on?leg.on+' ':'')+leg.rt,msg:st.error})
+    ;(st.items||[]).forEach(function(it){items.push(it)})
+    if(st.ts&&(!ts||st.ts>ts))ts=st.ts
+  })
+  items.sort(function(a,b){return new Date(a.eta).getTime()-new Date(b.eta).getTime()})
+  return{loading:loading,items:items,errors:errors,ts:ts}
+}
+
+function tfRouteBadges(legs,cls){
+  return el('div',{cls:'transfer-badge-group'},legs.map(function(l){
+    return el('span',{cls:'transfer-route-badge '+cls},el('b',null,l.rt),el('span',null,l.on))
+  }))
+}
+
 function transferCard(tr){
-  var stA=M.trEta[tr.id]&&M.trEta[tr.id].a||{loading:true,items:[],error:null,ts:null}
-  var stB=M.trEta[tr.id]&&M.trEta[tr.id].b||{loading:true,items:[],error:null,ts:null}
+  var legsA=tfGetLegs(tr,'a'),legsB=tfGetLegs(tr,'b')
+  var stA=tfAggregateLeg(tr,'a'),stB=tfAggregateLeg(tr,'b')
   var loading=stA.loading||stB.loading
   var rows=mergedRows(stA.items,stB.items)
   var badge=el('div',{cls:'transfer-badges'},
-    el('span',{cls:'transfer-route-badge transfer-route-a'},el('b',null,tr.legA.rt),el('span',null,tr.legA.on)),
+    tfRouteBadges(legsA,'transfer-route-a'),
     el('span',{cls:'transfer-arrow'},'轉乘 →'),
-    el('span',{cls:'transfer-route-badge transfer-route-b'},el('b',null,tr.legB.rt),el('span',null,tr.legB.on)))
+    tfRouteBadges(legsB,'transfer-route-b'))
+  var stopNames=tfUnique(legsA.map(function(l){return l.snt}))
   var head=el('div',{cls:'eta-card-header'},
-    el('div',{cls:'transfer-heading'},badge,el('h3',null,tr.legA.snt),
-      el('p',{cls:'transfer-direction'},'喺呢個站由 '+tr.legA.rt+'（'+tr.legA.dl+'）轉乘 '+tr.legB.rt+'（'+tr.legB.dl+'）')),
+    el('div',{cls:'transfer-heading'},badge,el('h3',null,stopNames.join(' / ')||'轉乘'),
+      el('p',{cls:'transfer-direction'},'喺呢個站由 '+tfLegSummary(legsA)+' 轉乘 '+tfLegSummary(legsB))),
     el('div',{cls:'eta-card-actions'},el('button',{type:'button',cls:'icon-button',ev:{click:function(){removeTransfer(tr.id)}}},'移除')))
   var list=el('div',{cls:'transfer-list'})
+  var errors=stA.errors.concat(stB.errors)
   if(loading)list.appendChild(el('p',{cls:'muted'},'更新 ETA 中...'))
-  if(!loading&&stA.error)list.appendChild(el('p',{cls:'error-text'},'路線 '+tr.legA.rt+' 載入失敗:'+stA.error))
-  if(!loading&&stB.error)list.appendChild(el('p',{cls:'error-text'},'路線 '+tr.legB.rt+' 載入失敗:'+stB.error))
-  if(!loading&&!stA.error&&!stB.error&&!rows.length)list.appendChild(el('p',{cls:'muted'},'暫時沒有未來班次資料。'))
+  errors.forEach(function(e){list.appendChild(el('p',{cls:'error-text'},'路線 '+e.label+' 載入失敗:'+e.msg))})
+  if(!loading&&!errors.length&&!rows.length)list.appendChild(el('p',{cls:'muted'},'暫時沒有未來班次資料。'))
   rows.forEach(function(r){
-    var pill=el('span',{cls:'leg-pill '+(r.leg==='A'?'leg-pill-a':'leg-pill-b')},r.leg==='A'?tr.legA.rt:tr.legB.rt)
+    var legList=r.leg==='A'?legsA:legsB
+    var routeName=r.eta.route||(legList[0]&&legList[0].rt)||''
+    var pill=el('span',{cls:'leg-pill '+(r.leg==='A'?'leg-pill-a':'leg-pill-b')},routeName)
     var legSide=el('div',{cls:'transfer-leg-col'},pill,el('span',{cls:'transfer-dest'},r.eta.dt))
     if(r.eta.rt)legSide.appendChild(el('small',null,r.eta.rt))
     var timeSide=el('div',{cls:'transfer-time-side'},
       el('div',{cls:'transfer-time-main'},el('strong',null,fmt(r.eta.eta)),el('span',null,fmtClock(r.eta.eta))))
     if(r.leg==='B'){
-      if(r.gapMinutes!==null)timeSide.appendChild(el('span',{cls:'gap-badge gap-badge-value'},'與上一班 '+tr.legA.rt+' 相差 '+r.gapMinutes+' 分鐘'))
+      if(r.gapMinutes!==null){
+        var prevLabel=r.prevRoute||(legsA[0]&&legsA[0].rt)||''
+        timeSide.appendChild(el('span',{cls:'gap-badge gap-badge-value'},'與上一班'+(prevLabel?' '+prevLabel:'')+' 相差 '+r.gapMinutes+' 分鐘'))
+      }
     }
     list.appendChild(el('div',{cls:'transfer-row'},legSide,timeSide))
   })
   var ts=stA.ts||stB.ts||null
-  var footer=(tr.legA.dl||tr.legA.sm)+' → 轉乘 → '+(tr.legB.dl||tr.legB.sm)+(ts?' · 更新於 '+new Date(ts).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit',hour12:false}):'')
+  var footer='第一程 '+tfLegSummary(legsA)+' → 轉乘 → 第二程 '+tfLegSummary(legsB)+(ts?' · 更新於 '+new Date(ts).toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit',hour12:false}):'')
   return el('div',{cls:'transfer-card'},head,list,el('p',{cls:'transfer-footer'},footer))
 }
 
@@ -1526,32 +1609,39 @@ function renderTransfers(){
 function refreshTransferEtas(){
   var t=at();if(!t||!t.transfers||!t.transfers.length)return
   var tabId=t.id
+  M.trEta=M.trEta||{}
+  // 保留各路線上次嘅 ETA,更新期間舊資料仍然可見
   t.transfers.forEach(function(tr){
-    M.trEta=M.trEta||{}
-    M.trEta[tr.id]=M.trEta[tr.id]||{}
+    var entry=M.trEta[tr.id]=M.trEta[tr.id]||{}
     ;['a','b'].forEach(function(w){
-      var st=M.trEta[tr.id][w]=M.trEta[tr.id][w]||{loading:false,items:[],error:null,ts:null}
-      st.loading=true;st.error=null
+      var legs=tfGetLegs(tr,w)
+      var prev=entry[w]&&Array.isArray(entry[w].legs)?entry[w].legs:[]
+      entry[w]={legs:legs.map(function(leg,i){
+        var old=prev[i]
+        return old?{loading:true,items:old.items||[],error:null,ts:old.ts||null}:{loading:true,items:[],error:null,ts:null}
+      })}
     })
   })
   renderTransfers()
   t.transfers.forEach(function(tr){
     ;['a','b'].forEach(function(w){
-      var leg=w==='a'?tr.legA:tr.legB
-      var st=M.trEta[tr.id][w]
-      var fn=leg.op==='kmb'?gt:gs
-      var url=leg.op==='kmb'?'https://data.etabus.gov.hk/v1/transport/kmb/eta/'+encodeURIComponent(leg.sid)+'/'+encodeURIComponent(leg.rt)+'/'+encodeURIComponent(leg.stype):'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/'+encodeURIComponent(leg.sid)+'/'+encodeURIComponent(leg.rt)
-      var timedOut=false,timeoutId=setTimeout(function(){timedOut=true;st.loading=false;st.items=[];st.error='請求逾時';st.ts=null;renderTransfers()},10000)
-      fn(url,function(err,r){
-        if(timedOut||at().id!==tabId)return
-        clearTimeout(timeoutId)
-        if(err){st.loading=false;st.items=[];st.error=err.message;st.ts=null}
-        else if(!r||!r.data){st.loading=false;st.items=[];st.error=null;st.ts=new Date().toISOString()}
-        else{
-          var items=r.data.filter(function(x){var ok=x.dir===dc(leg.dir)&&x.eta;if(leg.op==='kmb')ok=ok&&String(x.service_type)===leg.stype;return ok}).sort(function(a,b){return a.eta_seq-b.eta_seq}).slice(0,3).map(function(x){return{eta:x.eta,seq:x.eta_seq,rt:x.rmk_tc||'',re:x.rmk_en||'',dt:x.dest_tc,de:x.dest_en}})
-          st.loading=false;st.items=items;st.error=null;st.ts=new Date().toISOString()
-        }
-        renderTransfers()
+      var legs=tfGetLegs(tr,w)
+      legs.forEach(function(leg,i){
+        var st=M.trEta[tr.id][w].legs[i]
+        var fn=leg.op==='kmb'?gt:gs
+        var url=leg.op==='kmb'?'https://data.etabus.gov.hk/v1/transport/kmb/eta/'+encodeURIComponent(leg.sid)+'/'+encodeURIComponent(leg.rt)+'/'+encodeURIComponent(leg.stype):'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/'+encodeURIComponent(leg.sid)+'/'+encodeURIComponent(leg.rt)
+        var timedOut=false,timeoutId=setTimeout(function(){timedOut=true;st.loading=false;st.items=[];st.error='請求逾時';st.ts=null;renderTransfers()},10000)
+        fn(url,function(err,r){
+          if(timedOut||at().id!==tabId)return
+          clearTimeout(timeoutId)
+          if(err){st.loading=false;st.items=[];st.error=err.message;st.ts=null}
+          else if(!r||!r.data){st.loading=false;st.items=[];st.error=null;st.ts=new Date().toISOString()}
+          else{
+            var items=r.data.filter(function(x){var ok=x.dir===dc(leg.dir)&&x.eta;if(leg.op==='kmb')ok=ok&&String(x.service_type)===leg.stype;return ok}).sort(function(a,b){return a.eta_seq-b.eta_seq}).slice(0,3).map(function(x){return{eta:x.eta,seq:x.eta_seq,rt:x.rmk_tc||'',re:x.rmk_en||'',dt:x.dest_tc,de:x.dest_en,route:leg.rt,op:leg.op}})
+            st.loading=false;st.items=items;st.error=null;st.ts=new Date().toISOString()
+          }
+          renderTransfers()
+        })
       })
     })
   })
@@ -1567,35 +1657,119 @@ function removeTransfer(id){
 }
 
 // ---------- builder 模式切換 + 揀站器 ----------
-var pickA=null,pickB=null
+var pickA=null,pickB=null,draftA=[],draftB=[],draftUiA=null,draftUiB=null
+
+// 實際會加入組合嘅路線 = 已按「加入此路線」嘅清單 + 目前揀選中而尚未清走嗰條
+function tfEffectiveLegs(w){
+  var draft=w==='a'?draftA:draftB
+  var pick=w==='a'?pickA:pickB
+  var out=draft.slice()
+  var s=pick&&pick.sel()
+  if(s&&!out.some(function(x){return tfLegKey(x)===tfLegKey(s)}))out.push(s)
+  return out
+}
+
+// 第一程任何一條路線嘅站名都可以做第二程同名站篩選嘅目標(優先用已加入清單嘅第一條)
+function tfSyncTransferStopName(){
+  if(!pickB)return
+  var legs=tfEffectiveLegs('a')
+  pickB.setMatchStopName(legs.length?legs[0].snt:null)
+}
+
+function tfRemoveDraftLeg(w,index){
+  var draft=w==='a'?draftA:draftB
+  if(index<0||index>=draft.length)return
+  draft.splice(index,1)
+  renderDrafts()
+  if(w==='a')tfSyncTransferStopName()
+  updateTransferAdd()
+}
+
+function tfAddDraftLeg(w){
+  var pick=w==='a'?pickA:pickB
+  var draft=w==='a'?draftA:draftB
+  var s=pick&&pick.sel()
+  if(!s)return
+  if(draft.some(function(x){return tfLegKey(x)===tfLegKey(s)})){
+    Q('transfer-status').textContent='呢條路線已經加入咗。'
+    return
+  }
+  draft.push(s)
+  // 清走目前揀選,保留搜尋結果,方便即刻再揀另一條路線
+  if(pick.resetSelection)pick.resetSelection()
+  renderDrafts()
+  if(w==='a')tfSyncTransferStopName()
+  updateTransferAdd()
+}
+
+function renderDrafts(){
+  [['a',draftA,draftUiA],['b',draftB,draftUiB]].forEach(function(item){
+    var w=item[0],draft=item[1],ui=item[2]
+    if(!ui||!ui.box)return
+    var box=ui.box
+    box.innerHTML=''
+    if(!draft.length){box.style.display='none';return}
+    box.style.display=''
+    box.appendChild(el('div',{cls:'transfer-draft-title'},w==='a'?'已加入第一程路線（可加多條）':'已加入第二程路線（可加多條）'))
+    var list=el('div',{cls:'transfer-draft-list'})
+    draft.forEach(function(leg,i){
+      list.appendChild(el('span',{cls:'transfer-draft-chip'},
+        el('strong',null,leg.rt),
+        el('span',null,leg.snt),
+        el('button',{type:'button',cls:'draft-remove',ev:{click:function(){tfRemoveDraftLeg(w,i)}}},'×')))
+    })
+    box.appendChild(list)
+  })
+}
+
+function tfUpdateDraftButton(w){
+  var ui=w==='a'?draftUiA:draftUiB
+  if(!ui||!ui.btn)return
+  var pick=w==='a'?pickA:pickB
+  var draft=w==='a'?draftA:draftB
+  var s=pick&&pick.sel()
+  var dup=!!s&&draft.some(function(x){return tfLegKey(x)===tfLegKey(s)})
+  ui.btn.disabled=!s||dup
+  ui.btn.textContent=dup?(w==='a'?'呢條路線已加入第一程':'呢條路線已加入第二程'):(w==='a'?'加入第一程路線（可加多條）':'加入第二程路線（可加多條）')
+}
 
 function updateTransferAdd(){
   var btn=Q('add-transfer-btn'),status=Q('transfer-status')
-  var sa=pickA&&pickA.sel(),sb=pickB&&pickB.sel()
-  if(!sa&&!sb){status.textContent='先揀第一程路線嘅轉車站,再揀第二程路線。';btn.disabled=true;return}
-  if(sa&&!sb){status.textContent='第一程:'+sa.on+' '+sa.rt+' @ '+sa.snt+' —— 而家揀第二程。';btn.disabled=true;return}
-  if(!sa&&sb){status.textContent='仲未揀第一程路線嘅轉車站。';btn.disabled=true;return}
-  if(tfLegKey(sa)===tfLegKey(sb)){status.textContent='第一程同第二程唔可以係同一程車。';btn.disabled=true;return}
-  var dup=(at().transfers||[]).some(function(x){return tfLegKey(x.legA)+'>'+tfLegKey(x.legB)===tfLegKey(sa)+'>'+tfLegKey(sb)})
+  tfUpdateDraftButton('a');tfUpdateDraftButton('b')
+  var ea=tfEffectiveLegs('a'),eb=tfEffectiveLegs('b')
+  if(!ea.length&&!eb.length){status.textContent='先揀第一程路線嘅轉車站,再揀第二程路線。兩程都可以逐條路線加入,加多過一條。';btn.disabled=true;return}
+  if(ea.length&&!eb.length){status.textContent='第一程:'+tfLegsLabel(ea)+' —— 而家揀第二程。';btn.disabled=true;return}
+  if(!ea.length&&eb.length){status.textContent='仲未揀第一程路線嘅轉車站。';btn.disabled=true;return}
+  var aKeys={};ea.forEach(function(l){aKeys[tfLegKey(l)]=1})
+  if(eb.some(function(l){return aKeys[tfLegKey(l)]})){status.textContent='第一程同第二程唔可以包含同一程車。';btn.disabled=true;return}
+  var key=tfComboKey(ea,eb)
+  var dup=(at().transfers||[]).some(function(x){return tfComboKey(tfGetLegs(x,'a'),tfGetLegs(x,'b'))===key})
   if(dup){status.textContent='呢個轉乘組合已經加入咗。';btn.disabled=true;return}
-  status.textContent=sa.on+' '+sa.rt+'（'+sa.snt+'）轉乘 '+sb.on+' '+sb.rt+'（'+sb.snt+'）'
+  status.textContent='第一程:'+tfLegsLabel(ea)+' 轉乘 第二程:'+tfLegsLabel(eb)
   btn.disabled=false
 }
 
 function addTransferNow(){
   var t=at();if(!t)return
-  var sa=pickA.sel(),sb=pickB.sel()
-  if(!sa||!sb)return
+  var ea=tfEffectiveLegs('a'),eb=tfEffectiveLegs('b')
+  if(!ea.length||!eb.length)return
+  var aKeys={};ea.forEach(function(l){aKeys[tfLegKey(l)]=1})
+  if(eb.some(function(l){return aKeys[tfLegKey(l)]}))return
+  var key=tfComboKey(ea,eb)
+  if((t.transfers||[]).some(function(x){return tfComboKey(tfGetLegs(x,'a'),tfGetLegs(x,'b'))===key}))return
   if(!t.transfers)t.transfers=[]
-  var tr={id:uid(),legA:sa,legB:sb}
+  var tr={id:uid(),legA:ea,legB:eb}
   t.transfers.push(tr)
   saveAll()
   renderBoard()
   refreshEtas()
   // 重設揀選器以便連續加入
-  pickA.root.innerHTML='';pickB.root.innerHTML=''
-  var ra=pickA.root,ca=pickA.cfg,rb=pickB.root,cb=pickB.cfg
-  pickA=makeLegPicker(ca);pickB=makeLegPicker(cb)
+  draftA=[];draftB=[]
+  renderDrafts()
+  if(pickA&&pickA.resetSelection)pickA.resetSelection()
+  if(pickB&&pickB.resetSelection)pickB.resetSelection()
+  tfSyncTransferStopName()
+  updateTransferAdd()
   Q('transfer-status').textContent='已加入轉乘組合。可以再揀下一個。'
   Q('add-transfer-btn').disabled=true
 }
@@ -1626,13 +1800,27 @@ function initTransferUI(){
   var rootA=el('div',{cls:'picker-block'})
   var rootB=el('div',{cls:'picker-block'})
   host.appendChild(rootA);host.appendChild(rootB)
-  var cfgA={root:rootA,heading:'第一程(轉乘起點)',hint:'揀轉車站:喺第一程落車嘅站',isB:false,onChange:function(sa){
-    if(pickB)pickB.setMatchStopName(sa?sa.snt:null)
+  draftA=[];draftB=[]
+  var cfgA={root:rootA,heading:'第一程(轉乘起點)',hint:'揀轉車站:喺第一程落車嘅站。可以逐條路線加入,同一程加多過一條路線。',isB:false,onChange:function(){
+    if(pickB)tfSyncTransferStopName()
     updateTransferAdd()
   }}
-  var cfgB={root:rootB,heading:'第二程(轉乘接駁)',hint:'揀完第一程站後,會自動只顯示同名站',isB:true,onChange:function(){updateTransferAdd()}}
+  var cfgB={root:rootB,heading:'第二程(轉乘接駁)',hint:'揀完第一程站後,會自動只顯示同名站。可以逐條路線加入,同一程加多過一條路線。',isB:true,onChange:function(){updateTransferAdd()}}
   pickA=makeLegPicker(cfgA);pickA.cfg=cfgA
   pickB=makeLegPicker(cfgB);pickB.cfg=cfgB
+  function addDraftUI(root,w,label){
+    var box=el('div',{cls:'transfer-draft',style:'display:none'})
+    var head=root.querySelector('.picker-heading')
+    if(head&&head.nextSibling)root.insertBefore(box,head.nextSibling)
+    else root.appendChild(box)
+    var btn=el('button',{type:'button',cls:'secondary-button transfer-add-route-btn',disabled:true},label)
+    btn.addEventListener('click',function(){tfAddDraftLeg(w)})
+    root.appendChild(btn)
+    return{box:box,btn:btn}
+  }
+  draftUiA=addDraftUI(rootA,'a','加入第一程路線（可加多條）')
+  draftUiB=addDraftUI(rootB,'b','加入第二程路線（可加多條）')
+  renderDrafts()
   Q('add-transfer-btn').addEventListener('click',addTransferNow)
   updateTransferAdd()
 }
@@ -1683,7 +1871,12 @@ function initTransferUI(){
      if(!Array.isArray(tb.favourites))tb.favourites=[]
      tb.favourites=tb.favourites.filter(function(f){return f&&typeof f==='object'})
      if(!Array.isArray(tb.transfers))tb.transfers=[]
-     tb.transfers=tb.transfers.filter(function(tr){return tr&&typeof tr==='object'})
+     tb.transfers=tb.transfers.filter(function(tr){return tr&&typeof tr==='object'}).map(function(tr){
+       // 舊版儲存嘅 legA / legB 係單一 object,轉成陣列;新舊格式都容許一程多條路線
+       tr.legA=tfGetLegs(tr,'a')
+       tr.legB=tfGetLegs(tr,'b')
+       return tr
+     }).filter(function(tr){return tr.legA.length&&tr.legB.length})
      tb.fastestCount=normFastestCount(tb.fastestCount)
      out.push(tb)
    })
