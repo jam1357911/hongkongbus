@@ -68,7 +68,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .operator-badge{display:inline-flex;align-items:center;background:rgba(255,255,255,.18);color:#fff6f6;border-radius:999px;padding:6px 10px;font-size:13px;font-weight:700}
 .eta-card h3{font-size:17px;font-weight:700;color:#fff6f6;margin-bottom:4px}
 .eta-card p,.eta-card .muted,.eta-card .eta-footer,.eta-card .eta-row span,.eta-card .eta-row small{color:#fff6f6}
-.eta-card-actions{display:flex;gap:8px;flex-shrink:0}
+.eta-card-actions{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .icon-button{background:rgba(255,255,255,.16);color:#fff;border:1px solid transparent;padding:8px 12px;border-radius:12px;cursor:pointer;font:inherit;font-size:13px;font-weight:600;white-space:nowrap}
 .icon-button:hover{border-color:rgba(255,255,255,.55)}
 .eta-list{display:grid;gap:8px}
@@ -217,6 +217,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 <button type="button" class="mode-btn" id="mode-transfer-btn">加入轉乘</button>
 </div>
 <div id="stop-mode">
+<p class="muted" id="edit-fav-note" style="display:none;margin-bottom:10px"></p>
 <div class="section-block">
 <h3 style="font-size:15px;font-weight:700;color:var(--text-h);margin-bottom:8px">批量加入：搜尋車站（九巴）</h3>
 <input id="bulk-stop-search" placeholder="例如 尖沙咀碼頭" style="width:100%;border:1px solid var(--border);border-radius:14px;background:var(--input-bg);color:var(--text-h);padding:10px 14px;font:inherit;font-size:14px;margin-bottom:8px;box-sizing:border-box">
@@ -231,6 +232,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 <div class="stop-list" id="stop-list"></div>
 </div>
 <button type="button" class="primary-button" id="add-btn" disabled>加入目前分頁</button>
+<button type="button" class="secondary-button" id="cancel-edit-btn" style="display:none;width:100%;margin-top:8px">取消修改</button>
 </div>
 <div id="transfer-mode" style="display:none">
 <div class="transfer-pickers" id="transfer-pickers"></div>
@@ -253,7 +255,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 <script>
 (function(){
-var APP_VERSION='v1.2.5'
+var APP_VERSION='v1.2.6'
 var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
@@ -687,6 +689,7 @@ function renderTabs(){
     tabs.forEach(function(t){list.appendChild(tabChip(t))})
     list.appendChild(el('button',{type:'button',cls:'tab-add',ev:{click:function(){
       var t2=defTab(M.tabs.length+1,sec.id)
+      if(editFav)cancelFavouriteEdit()
       M.tabs.push(t2);M.activeTabId=t2.id;saveAll();renderBoard()
     }}},'＋ 分頁'))
     block.appendChild(list)
@@ -707,6 +710,7 @@ function renderTabs(){
   a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){
     // 新增分頁时，不修改当前分頁的名称
     var t2 = defTab(M.tabs.length + 1, currentSectionId());
+    if(editFav)cancelFavouriteEdit()
     M.tabs.push(t2);
     M.activeTabId = t2.id;
     
@@ -714,7 +718,7 @@ function renderTabs(){
     saveAll();
     renderBoard();
   }}},'新增分頁'))
-  a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){if(M.tabs.length<2)return;M.tabs=M.tabs.filter(function(x){return x.id!==M.activeTabId});M.activeTabId=M.tabs[0]?M.tabs[0].id:'';saveAll();renderBoard()}}},'刪除分頁'))
+  a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){if(M.tabs.length<2)return;if(editFav)cancelFavouriteEdit();M.tabs=M.tabs.filter(function(x){return x.id!==M.activeTabId});M.activeTabId=M.tabs[0]?M.tabs[0].id:'';saveAll();renderBoard()}}},'刪除分頁'))
   a.appendChild(el('button',{type:'button',cls:'secondary-button',ev:{click:function(){newSection()}}},'＋ 新分區'))
   mtb.appendChild(a)
 }
@@ -732,6 +736,7 @@ function tabChip(t){
     ev:{click:function(){
       // 拖完之後嘅一次 click 唔好當成切換分頁(只限被拖嘅嗰個)
       if(_suppressClick&&_suppressTabId===t.id){_suppressClick=false;_suppressTabId='';return}
+      if(editFav&&editFav.tabId!==t.id)cancelFavouriteEdit()
       M.activeTabId=t.id;saveAll();renderBoard();refreshEtas()
     }}},grip,el('span',null,t.name))
   attachTabDrag(chip,grip,t)
@@ -956,6 +961,57 @@ function renderBoard(){
 }
 
 // ---- favourites ----
+// 修改已加入站點:用返「加入站點」揀選器,改完按「儲存修改」取代原本嗰個站
+var editFav=null
+
+function updateEditFavouriteUI(){
+  var note=Q('edit-fav-note'),cancel=Q('cancel-edit-btn'),add=Q('add-btn')
+  if(!note||!cancel||!add)return
+  if(editFav){
+    var t=at(),f=t&&t.favourites.find(function(x){return x.id===editFav.favId})
+    note.style.display=''
+    note.textContent=f?('修改中：'+f.on+' '+f.rt+'（'+f.snt+'）—— 揀好新路線、方向同站點後按「儲存修改」。'):'修改中：請重新揀路線、方向同站點，然後按「儲存修改」。'
+    cancel.style.display=''
+    add.textContent='儲存修改'
+  }else{
+    note.style.display='none';note.textContent=''
+    cancel.style.display='none'
+    add.textContent='加入目前分頁'
+  }
+}
+
+function resetFavouriteBuilder(){
+  M.selectedRoute=null;M.selectedDir=null;M.stops=[];M.selectedStopId=''
+  Q('route-search').value=''
+  mr.innerHTML=''
+  md.style.display='none';mdr.innerHTML=''
+  ms.style.display='none';mst.innerHTML=''
+  Q('stop-filter').value=''
+  mab.disabled=true
+}
+
+function cancelFavouriteEdit(resetBuilder){
+  if(!editFav)return
+  editFav=null
+  updateEditFavouriteUI()
+  if(resetBuilder!==false)resetFavouriteBuilder()
+}
+
+function startEditFavourite(f){
+  var t=at();if(!t||!f)return
+  editFav={tabId:t.id,favId:f.id,dir:f.dir,stype:f.stype,sid:f.sid,prefill:true}
+  setBuilderMode('stop')
+  updateEditFavouriteUI()
+  // 令路線搜尋框顯示原本路線;實際揀選用現有 f 資料,唔需要等搜尋結果
+  Q('route-search').value=f.rt
+  try{Q('route-search').dispatchEvent(new Event('input'))}
+  catch(e){try{var ev=document.createEvent('Event');ev.initEvent('input',true,true);Q('route-search').dispatchEvent(ev)}catch(e2){}}
+  M.selectedRoute={op:f.op,on:f.on,rt:f.rt,sm:f.sm}
+  renderRouteSelected()
+  try{Q('builder').scrollIntoView({behavior:'smooth',block:'start'})}
+  catch(e){try{Q('builder').scrollIntoView()}catch(e2){}}
+}
+
 function renderFavourites(){
   mfg.innerHTML=''
   var t=at();if(!t)return
@@ -973,9 +1029,10 @@ function renderFavourites(){
       el('span',{cls:'operator-badge'},f.on)
     )
     var left=el('div',null,badge,el('h3',null,f.snt))
+    var editBtn=el('button',{cls:'icon-button',ev:{click:function(){startEditFavourite(f)}}},'修改')
     var togBtn=el('button',{cls:'icon-button',ev:{click:function(){M.collapsed[f.id]=!M.collapsed[f.id];renderFavourites();saveAll()}}},c?'顯示全部':'只顯示首班')
-    var remBtn=el('button',{cls:'icon-button',ev:{click:function(){var ta=at();ta.favourites=ta.favourites.filter(function(x){return x.id!==f.id});delete M.etaMap[f.id];delete M.collapsed[f.id];saveAll();renderBoard()}}},'移除')
-    var hdr=el('div',{cls:'eta-card-header'},left,el('div',{cls:'eta-card-actions'},togBtn,remBtn))
+    var remBtn=el('button',{cls:'icon-button',ev:{click:function(){if(editFav&&editFav.favId===f.id)cancelFavouriteEdit();var ta=at();ta.favourites=ta.favourites.filter(function(x){return x.id!==f.id});delete M.etaMap[f.id];delete M.collapsed[f.id];saveAll();renderBoard()}}},'移除')
+    var hdr=el('div',{cls:'eta-card-header'},left,el('div',{cls:'eta-card-actions'},editBtn,togBtn,remBtn))
     var elist=el('div',{cls:'eta-list'})
     if(s.loading)elist.appendChild(el('p',{cls:'muted'},'更新 ETA 中...'))
     else if(s.error)elist.appendChild(el('p',{cls:'error-text'},s.error))
@@ -1062,7 +1119,7 @@ Q('route-search').addEventListener('input',function(){
       mr.innerHTML=''
       var filtered=w?all.filter(function(i){return i.mt.indexOf(w)!==-1}):all.slice(0,80)
       filtered.forEach(function(i){
-        mr.appendChild(el('button',{cls:'result-card'+(M.selectedRoute&&M.selectedRoute.op===i.op&&M.selectedRoute.rt===i.rt?' selected':''),ev:{click:function(){M.selectedRoute=i;renderRouteSelected()}}},el('strong',null,i.on+' '+i.rt),el('span',null,i.sm)))
+        mr.appendChild(el('button',{cls:'result-card'+(M.selectedRoute&&M.selectedRoute.op===i.op&&M.selectedRoute.rt===i.rt?' selected':''),ev:{click:function(){if(editFav)editFav.prefill=false;M.selectedRoute=i;renderRouteSelected()}}},el('strong',null,i.on+' '+i.rt),el('span',null,i.sm)))
       })
     }
 
@@ -1119,14 +1176,21 @@ function renderCtbDirs(rt){
 }
 
 function renderDirs(out){
+  var autoDir=null
+  if(editFav&&editFav.prefill&&editFav.tabId===(at()||{}).id){
+    autoDir=out.find(function(d){return d.direction===editFav.dir&&String(d.serviceType)===String(editFav.stype)})
+    if(!autoDir)autoDir=out.find(function(d){return d.direction===editFav.dir})
+    if(autoDir){M.selectedDir=autoDir;editFav.dir=autoDir.direction;editFav.stype=autoDir.serviceType}
+  }
   mdr.innerHTML=''
   out.forEach(function(d){
-    mdr.appendChild(el('button',{cls:'choice-chip'+(M.selectedDir&&M.selectedDir.direction===d.direction&&M.selectedDir.serviceType===d.serviceType?' selected':''),ev:{click:function(){M.selectedDir=d;renderDirSelected();renderStops()}}},
+    mdr.appendChild(el('button',{cls:'choice-chip'+(M.selectedDir&&M.selectedDir.direction===d.direction&&M.selectedDir.serviceType===d.serviceType?' selected':''),ev:{click:function(){if(editFav)editFav.prefill=false;M.selectedDir=d;renderDirSelected();renderStops()}}},
       el('strong',null,d.label),
       el('span',null,(d.direction==='outbound'?'去程':'回程')+(d.serviceType!=='1'?'·班次'+d.serviceType:'')+(d.stopCount>0?'·'+d.stopCount+'站':''))
     ))
   })
   if(!out.length)mdr.innerHTML='<span class="muted">這條路線目前沒有方向資料。</span>'
+  if(autoDir)renderStops()
 }
 
 function renderDirSelected(){
@@ -1174,8 +1238,12 @@ function renderCtbStopList(rt,dir){
 
 function renderStopList(){
   mst.innerHTML=''
+  if(editFav&&editFav.prefill&&editFav.tabId===(at()||{}).id&&M.selectedDir&&M.selectedDir.direction===editFav.dir&&String(M.selectedDir.serviceType)===String(editFav.stype)){
+    if(M.stops.some(function(s){return s.stopId===editFav.sid})){M.selectedStopId=editFav.sid;mab.disabled=false}
+    editFav.prefill=false
+  }
   filtered().forEach(function(s){
-    mst.appendChild(el('button',{cls:'stop-row'+(M.selectedStopId===s.stopId?' selected':''),ev:{click:function(){M.selectedStopId=s.stopId;renderStopList();mab.disabled=false}}},el('span',{cls:'stop-name'},s.nameTc)))
+    mst.appendChild(el('button',{cls:'stop-row'+(M.selectedStopId===s.stopId?' selected':''),ev:{click:function(){if(editFav)editFav.prefill=false;M.selectedStopId=s.stopId;renderStopList();mab.disabled=false}}},el('span',{cls:'stop-name'},s.nameTc)))
   })
 }
 
@@ -1187,12 +1255,31 @@ mab.addEventListener('click',function(){
   var t=at();if(!t||!M.selectedRoute||!M.selectedDir||!M.selectedStopId)return
   var s=M.stops.find(function(x){return x.stopId===M.selectedStopId});if(!s)return
   var nf={id:uid(),op:M.selectedRoute.op,on:M.selectedRoute.on,rt:M.selectedRoute.rt,sm:M.selectedRoute.sm,dir:M.selectedDir.direction,dl:M.selectedDir.label,stype:M.selectedDir.serviceType,sid:s.stopId,snt:s.nameTc,sne:s.nameEn}
+  if(editFav){
+    if(editFav.tabId!==t.id){cancelFavouriteEdit();return}
+    var idx=t.favourites.findIndex(function(x){return x.id===editFav.favId})
+    if(idx===-1){cancelFavouriteEdit();return}
+    nf.id=editFav.favId
+    if(t.favourites.some(function(x){return x.id!==nf.id&&fk(x)===fk(nf)})){
+      Q('edit-fav-note').textContent='呢個站點已經喺呢個分頁，唔可以重複。'
+      return
+    }
+    t.favourites[idx]=nf
+    delete M.etaMap[nf.id]
+    cancelFavouriteEdit()
+    saveAll()
+    renderBoard()
+    refreshEtas()
+    return
+  }
   if(t.favourites.some(function(x){return fk(x)===fk(nf)}))return
   t.favourites.push(nf)
   saveAll()
   renderBoard()
   refreshEtas()
 })
+
+Q('cancel-edit-btn').addEventListener('click',function(){cancelFavouriteEdit()})
 
 // ---- bulk stop route add ----
   var bulkStops=null,bulkRS=null,bulkRoutes=null,bulkBusy=false
@@ -1782,6 +1869,7 @@ function setBuilderMode(m){
   var stopBtn=Q('mode-stop-btn'),trBtn=Q('mode-transfer-btn')
   var stop=Q('stop-mode'),tr=Q('transfer-mode')
   if(m==='transfer'){
+    if(editFav)cancelFavouriteEdit()
     stopBtn.className='mode-btn';trBtn.className='mode-btn active'
     stop.style.display='none';tr.style.display=''
     if(!M._transferReady)initTransferUI()
