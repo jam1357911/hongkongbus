@@ -253,7 +253,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 <script>
 (function(){
-var APP_VERSION='v1.2.3'
+var APP_VERSION='v1.2.4'
 var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
@@ -1431,23 +1431,27 @@ function makeLegPicker(opts){
   }
 
   // 同名站處理:matchOnly 開啟且有 A 站名時,filter 至同名站;剩一個就自動揀埋
+  // 若第二程路線冇同名站,就唔好 filter 到空晒,改為顯示全部站點俾手動揀
   function autoMatch(){
-    if(P.isB&&P.matchOnly&&P.matchStopName){
-      var same=P.stops.filter(function(s){return s.nameTc===P.matchStopName})
-      P.noteEl.style.display=same.length?'none':''
-      if(!same.length){
-        P.noteEl.textContent='呢條路線冇站名完全相同嘅站,可以取消勾選「只顯示同名站」再手動揀最近嘅站。'
-        P.stopId='';P.noteEl.style.display=''
-        return
-      }
-      if(same.length===1){P.stopId=same[0].stopId}
-      else if(!same.some(function(s){return s.stopId===P.stopId})){P.stopId=''}
+    if(!P.isB)return
+    if(!(P.matchOnly&&P.matchStopName)){P.noteEl.style.display='none';return}
+    var same=P.stops.filter(function(s){return s.nameTc===P.matchStopName})
+    if(!same.length){
+      P.noteEl.textContent='呢條路線冇站名完全相同嘅站,以下顯示全部站點,請手動揀最近嘅站。'
+      P.stopId='';P.noteEl.style.display=''
+      return
     }
+    P.noteEl.style.display='none'
+    if(same.length===1){P.stopId=same[0].stopId}
+    else if(!same.some(function(s){return s.stopId===P.stopId})){P.stopId=''}
   }
 
   function visibleStops(){
     var list=P.stops
-    if(P.isB&&P.matchOnly&&P.matchStopName)list=list.filter(function(s){return s.nameTc===P.matchStopName})
+    if(P.isB&&P.matchOnly&&P.matchStopName){
+      var hasSame=P.stops.some(function(s){return s.nameTc===P.matchStopName})
+      if(hasSame)list=list.filter(function(s){return s.nameTc===P.matchStopName})
+    }
     var k=P.filter.trim().toLowerCase()
     if(!k)return list
     return list.filter(function(s){return (String(s.seq)+' '+s.nameTc+' '+s.nameEn).toLowerCase().indexOf(k)!==-1})
