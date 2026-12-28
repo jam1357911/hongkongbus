@@ -253,7 +253,7 @@ body.is-tab-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 
 <script>
 (function(){
-var APP_VERSION='v1.2.4'
+var APP_VERSION='v1.2.5'
 var M={tabs:[],sections:[],activeTabId:'',collapsed:{},selectedRoute:null,selectedDir:null,stops:[],selectedStopId:'',etaMap:{},trEta:{}}
 
 // 每個分頁各自設定「最快到站顯示幾多條路線」
@@ -1147,7 +1147,7 @@ function renderStops(){
     gt(url1,function(e1,rs){
       if(sr!==M.selectedRoute||sd!==M.selectedDir)return
       if(e1){mst.innerHTML='<span class="error-text">'+e1.message+'</span>';return}
-      gt('https://data.etabus.gov.hk/v1/transport/kmb/stop',function(e2,as){
+      gt('https://data.etabus.gov.hk/v1/transport/kmb/stop/',function(e2,as){
         if(sr!==M.selectedRoute||sd!==M.selectedDir)return
         if(e2){mst.innerHTML='<span class="error-text">'+e2.message+'</span>';return}
         var sm={};as.data.forEach(function(s){sm[s.stop]={n:s.name_tc,e:s.name_en}})
@@ -1204,7 +1204,7 @@ mab.addEventListener('click',function(){
     bulkBusy=true
     var c=0
     function done(){c++;if(c<2)return;gt('https://data.etabus.gov.hk/v1/transport/kmb/route/',function(e,r){if(!e&&r)bulkRoutes=r.data;bulkBusy=false;if(cb)cb()})}
-    gt('https://data.etabus.gov.hk/v1/transport/kmb/stop',function(e,r){if(!e&&r)bulkStops=r.data;done()})
+    gt('https://data.etabus.gov.hk/v1/transport/kmb/stop/',function(e,r){if(!e&&r)bulkStops=r.data;done()})
     gt('https://data.etabus.gov.hk/v1/transport/kmb/route-stop/',function(e,r){if(!e&&r)bulkRS=r.data;done()})
   }
 
@@ -1332,7 +1332,7 @@ function tfLoadStops(rtOp,rt,dir,stype,cb){
   if(rtOp==='kmb'){
     gt('https://data.etabus.gov.hk/v1/transport/kmb/route-stop/'+encodeURIComponent(rt)+'/'+encodeURIComponent(dir)+'/'+encodeURIComponent(stype),function(e1,rs){
       if(e1){cb([]);return}
-      gt('https://data.etabus.gov.hk/v1/transport/kmb/stop',function(e2,as){
+      gt('https://data.etabus.gov.hk/v1/transport/kmb/stop/',function(e2,as){
         if(e2){cb([]);return}
         var sm={};as.data.forEach(function(s){sm[s.stop]={n:s.name_tc,e:s.name_en}})
         cb(rs.data.map(function(r){return{stopId:r.stop,seq:Number(r.seq),nameTc:sm[r.stop]?sm[r.stop].n:'站'+r.stop.slice(0,6),nameEn:sm[r.stop]?sm[r.stop].e:'Stop '+r.stop.slice(0,6)}}))
